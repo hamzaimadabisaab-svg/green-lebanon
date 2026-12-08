@@ -52,8 +52,8 @@ module.exports = async function handler(req, res) {
     ? [{ inline_data: { mime_type: mediaType, data: image } }, { text: prompt }]
     : [{ text: prompt }];
 
-  const models = [...new Set([MODEL, "gemini-flash-latest", "gemini-2.5-flash"])];
-  let lastErr = "unknown";
+  const models = [...new Set([MODEL, "gemini-flash-latest", "gemini-flash-lite-latest", "gemini-2.5-flash-lite"])];
+  let lastErr = "unknown", busy = false;
   for (const m of models) {
     try {
       const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${m}:generateContent`, {
@@ -66,6 +66,7 @@ module.exports = async function handler(req, res) {
       });
       const data = await r.json().catch(() => ({}));
       if (r.status === 429) return res.status(429).json({ error: "Free daily limit reached. Try again later." });
+      if (r.status === 503) busy = true;
       if (!r.ok) { lastErr = `${r.status} ${data.error?.message || ""}`.slice(0, 200); continue; }
       let t = (data.candidates?.[0]?.content?.parts || []).map(p => p.text || "").join("").trim()
         .replace(/^```json/i, "").replace(/^```/, "").replace(/```$/, "").trim();
@@ -76,5 +77,6 @@ module.exports = async function handler(req, res) {
       lastErr = String(err.message || err).slice(0, 200);
     }
   }
+  if (busy) return res.status(503).json({ error: "Google's AI is busy right now. Wait a minute and tap Analyze again." });
   return res.status(502).json({ error: "AI service error: " + lastErr });
 };
