@@ -53,7 +53,7 @@ module.exports = async function handler(req, res) {
     : [{ text: prompt }];
 
   const models = [...new Set([MODEL, "gemini-flash-lite-latest", "gemini-2.5-flash", "gemini-flash-latest"])];
-  let lastErr = "unknown", busy = false;
+  let lastErr = "unknown", busy = false, quota = false;
   const t0 = Date.now();
   let timedOut = false;
   for (const m of models) {
@@ -72,7 +72,7 @@ module.exports = async function handler(req, res) {
         }),
       });
       const data = await r.json().catch(() => ({}));
-      if (r.status === 429) return res.status(429).json({ error: "Free daily limit reached. Try again later." });
+      if (r.status === 429) { quota = true; lastErr = "429 quota"; continue; }
       if (r.status === 503) busy = true;
       if (!r.ok) { lastErr = `${r.status} ${data.error?.message || ""}`.slice(0, 200); continue; }
       let t = (data.candidates?.[0]?.content?.parts || []).map(p => p.text || "").join("").trim()
@@ -87,6 +87,7 @@ module.exports = async function handler(req, res) {
       clearTimeout(timer);
     }
   }
+  if (quota && !busy) return res.status(429).json({ error: "The free daily limit is used up. It resets daily, so try again tomorrow." });
   if (timedOut) return res.status(504).json({ error: "That took too long. Tap Analyze item again." });
   if (busy) return res.status(503).json({ error: "Google's AI is busy right now. Wait a minute and tap Analyze again." });
   return res.status(502).json({ error: "AI service error: " + lastErr });
