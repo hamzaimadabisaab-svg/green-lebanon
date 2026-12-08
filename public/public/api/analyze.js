@@ -1,5 +1,5 @@
 // Vercel serverless function: POST /api/analyze (Google Gemini, free tier)
-const MODEL = process.env.MODEL || "gemini-2.5-flash";
+const MODEL = process.env.MODEL || "gemini-2.5-flash-lite";
 const MAX_B64 = 3_000_000;          // ~2.2 MB image
 const LIMIT = 10, WINDOW_MS = 60_000; // 10 requests / minute / IP (best effort)
 const hits = new Map();
@@ -52,12 +52,19 @@ module.exports = async function handler(req, res) {
     ? [{ inline_data: { mime_type: mediaType, data: image } }, { text: prompt }]
     : [{ text: prompt }];
 
-  const models = [...new Set([MODEL, "gemini-flash-latest", "gemini-flash-lite-latest", "gemini-2.5-flash-lite"])];
+  const models = [...new Set([MODEL, "gemini-flash-lite-latest", "gemini-2.5-flash", "gemini-flash-latest"])];
   let lastErr = "unknown", busy = false;
+  const t0 = Date.now();
+  let timedOut = false;
   for (const m of models) {
+    const left = 8500 - (Date.now() - t0);
+    if (left < 1500) break;
+    const ctl = new AbortController();
+    const timer = setTimeout(() => ctl.abort(), Math.min(left, 6000));
     try {
       const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${m}:generateContent`, {
         method: "POST",
+        signal: ctl.signal,
         headers: { "content-type": "application/json", "x-goog-api-key": process.env.GEMINI_API_KEY },
         body: JSON.stringify({
           contents: [{ parts }],
@@ -74,9 +81,13 @@ module.exports = async function handler(req, res) {
       if (st !== -1 && e !== -1) t = t.slice(st, e + 1);
       return res.status(200).json(JSON.parse(t));
     } catch (err) {
+      if (err.name === "AbortError") timedOut = true;
       lastErr = String(err.message || err).slice(0, 200);
+    } finally {
+      clearTimeout(timer);
     }
   }
+  if (timedOut) return res.status(504).json({ error: "That took too long. Tap Analyze item again." });
   if (busy) return res.status(503).json({ error: "Google's AI is busy right now. Wait a minute and tap Analyze again." });
   return res.status(502).json({ error: "AI service error: " + lastErr });
 };
