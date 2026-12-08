@@ -52,25 +52,29 @@ module.exports = async function handler(req, res) {
     ? [{ inline_data: { mime_type: mediaType, data: image } }, { text: prompt }]
     : [{ text: prompt }];
 
-  try {
-    const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${MODEL}:generateContent`, {
-      method: "POST",
-      headers: { "content-type": "application/json", "x-goog-api-key": process.env.GEMINI_API_KEY },
-      body: JSON.stringify({
-        contents: [{ parts }],
-        generationConfig: { responseMimeType: "application/json", maxOutputTokens: 2048 },
-      }),
-    });
-    if (r.status === 429) return res.status(429).json({ error: "Free daily limit reached. Try again later." });
-    const data = await r.json();
-    if (!r.ok) return res.status(502).json({ error: "AI service error. Try again." });
-    let t = (data.candidates?.[0]?.content?.parts || []).map(p => p.text || "").join("").trim()
-      .replace(/^```json/i, "").replace(/^```/, "").replace(/```$/, "").trim();
-    const st = t.indexOf("{"), e = t.lastIndexOf("}");
-    if (st !== -1 && e !== -1) t = t.slice(st, e + 1);
-    return res.status(200).json(JSON.parse(t));
-  } catch {
-    return res.status(500).json({ error: "Could not analyze this item. Try a clearer photo." });
+  const models = [...new Set([MODEL, "gemini-flash-latest", "gemini-2.5-flash"])];
+  let lastErr = "unknown";
+  for (const m of models) {
+    try {
+      const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${m}:generateContent`, {
+        method: "POST",
+        headers: { "content-type": "application/json", "x-goog-api-key": process.env.GEMINI_API_KEY },
+        body: JSON.stringify({
+          contents: [{ parts }],
+          generationConfig: { responseMimeType: "application/json", maxOutputTokens: 2048 },
+        }),
+      });
+      const data = await r.json().catch(() => ({}));
+      if (r.status === 429) return res.status(429).json({ error: "Free daily limit reached. Try again later." });
+      if (!r.ok) { lastErr = `${r.status} ${data.error?.message || ""}`.slice(0, 200); continue; }
+      let t = (data.candidates?.[0]?.content?.parts || []).map(p => p.text || "").join("").trim()
+        .replace(/^```json/i, "").replace(/^```/, "").replace(/```$/, "").trim();
+      const st = t.indexOf("{"), e = t.lastIndexOf("}");
+      if (st !== -1 && e !== -1) t = t.slice(st, e + 1);
+      return res.status(200).json(JSON.parse(t));
+    } catch (err) {
+      lastErr = String(err.message || err).slice(0, 200);
+    }
   }
-}
-
+  return res.status(502).json({ error: "AI service error: " + lastErr });
+};
