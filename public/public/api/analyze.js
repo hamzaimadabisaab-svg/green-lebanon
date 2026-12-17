@@ -61,20 +61,23 @@ module.exports = async function handler(req, res) {
   const t0 = Date.now();
   let timedOut = false;
   for (const m of models) {
-    const left = 8500 - (Date.now() - t0);
+    const left = 9000 - (Date.now() - t0);
     if (left < 1500) break;
     const ctl = new AbortController();
-    const timer = setTimeout(() => ctl.abort(), Math.min(left, 6000));
+    const timer = setTimeout(() => ctl.abort(), Math.min(left, 8500));
     try {
-      const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${m}:generateContent`, {
+      const call = (think) => fetch(`https://generativelanguage.googleapis.com/v1beta/models/${m}:generateContent`, {
         method: "POST",
         signal: ctl.signal,
         headers: { "content-type": "application/json", "x-goog-api-key": process.env.GEMINI_API_KEY },
         body: JSON.stringify({
           contents: [{ parts }],
-          generationConfig: { responseMimeType: "application/json", maxOutputTokens: 2048 },
+          generationConfig: Object.assign({ responseMimeType: "application/json", maxOutputTokens: 2048 }, think ? { thinkingConfig: { thinkingLevel: "minimal" } } : {}),
         }),
       });
+      const isG3 = m.startsWith("gemini-3");
+      let r = await call(isG3);
+      if (r.status === 400 && isG3) r = await call(false);
       const data = await r.json().catch(() => ({}));
       if (r.status === 429) { quota = true; lastErr = "429 quota"; continue; }
       if (r.status === 503) busy = true;
