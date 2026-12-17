@@ -1,5 +1,5 @@
 // Vercel serverless function: POST /api/analyze (Google Gemini, free tier)
-const MODEL = process.env.MODEL || "gemini-2.5-flash-lite";
+const MODEL = process.env.MODEL || "gemini-3.1-flash-lite";
 const MAX_B64 = 3_000_000;          // ~2.2 MB image
 const LIMIT = 10, WINDOW_MS = 60_000; // 10 requests / minute / IP (best effort)
 const hits = new Map();
@@ -56,7 +56,7 @@ module.exports = async function handler(req, res) {
     ? [{ inline_data: { mime_type: mediaType, data: image } }, { text: prompt }]
     : [{ text: prompt }];
 
-  const models = [...new Set([MODEL, "gemini-flash-lite-latest", "gemini-2.5-flash", "gemini-flash-latest"])];
+  const models = [...new Set([MODEL, "gemini-2.5-flash-lite", "gemini-flash-lite-latest", "gemini-2.5-flash", "gemini-flash-latest"])];
   let lastErr = "unknown", busy = false, quota = false;
   const t0 = Date.now();
   let timedOut = false;
